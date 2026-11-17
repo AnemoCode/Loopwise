@@ -60,8 +60,10 @@ export interface SvgOptions {
   /** Background color; null = transparent. Defaults to the theme background. */
   background?: string | null;
   includeHidden?: boolean;
-  /** Restrict to these element ids (plus links between them). */
+  /** Restrict to these element ids (plus links between them, unless `exact`). */
   only?: Set<string>;
+  /** With `only`: render exactly those elements, without adding the links between them. */
+  exact?: boolean;
   fontMode?: FontMode;
   title?: string;
 }
@@ -87,7 +89,9 @@ export function renderDiagramSvg(
     const only = opts.only;
     elements = Object.fromEntries(
       Object.entries(elements).filter(
-        ([id, el]) => only.has(id) || (el.type === 'link' && only.has(el.from) && only.has(el.to)),
+        ([id, el]) =>
+          only.has(id) ||
+          (!opts.exact && el.type === 'link' && only.has(el.from) && only.has(el.to)),
       ),
     );
   }

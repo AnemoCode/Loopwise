@@ -3,6 +3,7 @@ import {
   ArrowUp,
   Eye,
   EyeOff,
+  Focus,
   History,
   Layers,
   Lock,
@@ -14,13 +15,11 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   addLayer,
   byKey,
   deleteLayer,
-  findLoops,
-  matchLoopMarkers,
   keyBetween,
   moveToLayer,
   updateLayer,
@@ -34,6 +33,7 @@ import { useEditorCtx } from './context';
 import { DesignPanel } from './DesignPanel';
 import { HistoryPanel } from './HistoryPanel';
 import { useDocView } from './docView';
+import { LoopBadge, toggleIsolation, useLoopEntries } from './isolation';
 import { LOCAL } from './session';
 import { useEditor, type PanelTab } from './store';
 
@@ -265,19 +265,15 @@ function LoopsPanel() {
   const view = useDocView(ctx.store);
   const diagramId = useEditor((s) => s.diagramId);
   const set = useEditor((s) => s.set);
-  const diagram = diagramId ? view.snapshot.diagrams[diagramId] : undefined;
-  const result = useMemo(() => (diagram ? findLoops(diagram) : null), [diagram]);
-  const marked = useMemo(
-    () => (diagram && result ? matchLoopMarkers(diagram, result.loops) : new Map<string, string>()),
-    [diagram, result],
+  const isolatedKey = useEditor((s) =>
+    s.isolated?.diagramId === s.diagramId ? s.isolated.loopKey : null,
   );
-  if (!diagram || !result) return null;
+  const diagram = diagramId ? view.snapshot.diagrams[diagramId] : undefined;
+  const found = useLoopEntries(diagram);
+  if (!diagram || !found) return null;
   const name = (id: string) => view.variables[id]?.name ?? '?';
-  const entries = result.loops.map((loop) => {
-    const markerId = marked.get(loop.key);
-    const el = markerId ? diagram.elements[markerId] : undefined;
-    return { loop, marker: el?.type === 'loop' ? el : undefined };
-  });
+  const { entries } = found;
+  const result = { loops: entries.map((e) => e.loop), truncated: found.truncated };
   // Marked loops in the order of the number in their label (R1, R2, …, R10); unmarked ones last.
   const labelNumber = (label: string | undefined) => {
     const m = label?.match(/\d+/);
@@ -314,6 +310,11 @@ function LoopsPanel() {
           ? 'No feedback loops yet. Connect variables in a circle to create one.'
           : `${result.loops.length} feedback loop${result.loops.length === 1 ? '' : 's'}: ${counts.R} reinforcing, ${counts.B} balancing${result.truncated ? ' (showing the first 200)' : ''}.`}
       </p>
+      {result.loops.length > 0 && (
+        <p className="mt-1 flex items-center gap-1 px-1 text-xs text-muted">
+          <Focus className="size-3 shrink-0" /> Isolate a loop to see and export it on its own.
+        </p>
+      )}
       {groups.map((group) => (
         <section key={group.kind} className="mt-4">
           <h3 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted">
@@ -322,34 +323,23 @@ function LoopsPanel() {
           <ul className="mt-1.5 space-y-1.5">
             {group.loops.map(({ loop, marker }) => {
               const placed = !!marker;
+              const isolated = loop.key === isolatedKey;
               return (
                 <li
                   key={loop.key}
+                  data-testid="loop-entry"
                   onMouseEnter={() => set({ highlight: loop.linkIds })}
                   onFocus={() => set({ highlight: loop.linkIds })}
-                  className="rounded-lg border border-app p-2.5 hover:bg-surface-2"
+                  className={cx(
+                    'rounded-lg border p-2.5',
+                    isolated
+                      ? 'border-accent-300 bg-accent-50 dark:border-accent-500/40 dark:bg-accent-500/10'
+                      : 'border-app hover:bg-surface-2',
+                  )}
                 >
                   <div className="flex items-center gap-2">
-                    <span
-                      className={cx(
-                        'flex size-6 items-center justify-center rounded-full text-xs font-bold',
-                        loop.kind === 'R'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
-                          : loop.kind === 'B'
-                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
-                            : 'bg-surface-2 text-muted',
-                      )}
-                      title={
-                        loop.kind === 'R'
-                          ? 'Reinforcing'
-                          : loop.kind === 'B'
-                            ? 'Balancing'
-                            : 'Some links have no polarity'
-                      }
-                    >
-                      {loop.kind}
-                    </span>
-                    <span className="text-xs text-muted">
+                    <LoopBadge kind={loop.kind} />
+                    <span className="shrink-0 whitespace-nowrap text-xs text-muted">
                       {loop.variableIds.length} variables · {loop.direction === 'cw' ? '↻' : '↺'}
                     </span>
                     {ctx.canEdit && !placed && (
@@ -370,6 +360,15 @@ function LoopsPanel() {
                         {marker.name ? ` · ${marker.name}` : ''}
                       </button>
                     )}
+                    <IconButton
+                      size="sm"
+                      label={isolated ? 'Show the whole diagram' : 'Isolate this loop'}
+                      active={isolated}
+                      className={cx('-my-1 -mr-1 shrink-0', !placed && !ctx.canEdit && 'ml-auto')}
+                      onClick={() => toggleIsolation(loop.key)}
+                    >
+                      <Focus className="size-3.5" />
+                    </IconButton>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-app">
                     {[...loop.variableIds, loop.variableIds[0]!].map(name).join(' → ')}

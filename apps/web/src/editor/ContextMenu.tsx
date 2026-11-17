@@ -5,6 +5,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Focus,
   Layers,
   MessageCircle,
   Scissors,
@@ -22,6 +23,7 @@ import {
 } from './actions';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
+import { exitIsolation, isolateLoop, useLoopEntries } from './isolation';
 import { LOCAL } from './session';
 import { useEditor } from './store';
 
@@ -66,6 +68,13 @@ export function EditorContextMenu({ children }: { children: ReactNode }) {
   const set = useEditor((s) => s.set);
   const diagram = diagramId ? view.snapshot.diagrams[diagramId] : undefined;
   const can = ctx.canEdit && editable(ctx, selection).length > 0;
+  const isolated = useEditor((s) => s.isolated);
+  const loops = useLoopEntries(diagram);
+  // A single selected loop marker offers to isolate its loop.
+  const markedLoop =
+    selection.length === 1
+      ? loops?.entries.find((e) => e.marker?.id === selection[0])?.loop
+      : undefined;
   const layers = diagram
     ? Object.values(diagram.layers)
         .sort(byKey((l) => l.order))
@@ -177,9 +186,30 @@ export function EditorContextMenu({ children }: { children: ReactNode }) {
               )}
             </>
           )}
-          {ctx.canComment && (
+          {(markedLoop || isolated) && (
             <>
               {ctx.canEdit && <Sep />}
+              {markedLoop && markedLoop.key !== isolated?.loopKey ? (
+                <Item
+                  icon={<Focus className="size-4" />}
+                  onSelect={() => isolateLoop(markedLoop.key)}
+                >
+                  Isolate loop
+                </Item>
+              ) : (
+                <Item
+                  icon={<Focus className="size-4" />}
+                  shortcut="Esc"
+                  onSelect={() => exitIsolation()}
+                >
+                  Show whole diagram
+                </Item>
+              )}
+            </>
+          )}
+          {ctx.canComment && (
+            <>
+              {(ctx.canEdit || markedLoop || isolated) && <Sep />}
               <Item
                 icon={<MessageCircle className="size-4" />}
                 shortcut="C"

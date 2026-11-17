@@ -5,6 +5,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '../../components/ui';
 import { NewCommentForm, ThreadView } from '../comments';
 import { useEditorCtx } from '../context';
 import { useDocView } from '../docView';
+import { useIsolatedLoop } from '../isolation';
 import type { Peer } from '../presence';
 import { useEditor } from '../store';
 import { TextEditor } from './TextEditor';
@@ -39,8 +40,13 @@ export function CanvasOverlay({
     left: p.x * viewport.zoom + viewport.x,
     top: p.y * viewport.zoom + viewport.y,
   });
+  // While a loop is isolated, only comments on its elements are shown (others have no position).
+  const isolated = useIsolatedLoop();
   const threads = view.comments.filter(
-    (t) => t.diagramId === diagramId && (showResolved || !t.resolved || t.id === openThread),
+    (t) =>
+      t.diagramId === diagramId &&
+      (showResolved || !t.resolved || t.id === openThread) &&
+      (!isolated || t.elementId),
   );
   const empty = layout.order.length === 0 && !editing;
   const draftPos = draftComment ? threadPosition(draftComment, elements) : null;

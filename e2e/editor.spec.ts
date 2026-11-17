@@ -68,6 +68,65 @@ test.describe('single-user editing', () => {
     await expect(loops(page)).toHaveCount(2);
   });
 
+  test('isolates a single loop, exports it and shows the whole diagram again', async ({ page }) => {
+    await signUp(page, 'Donella');
+    await createProject(page, 'Isolation');
+    await addVariable(page, 'Births', 400, 300);
+    await addVariable(page, 'Population', 700, 300);
+    await addVariable(page, 'Deaths', 1000, 300);
+    await addVariable(page, 'Food', 700, 550);
+    await drawLink(page, 'Births', 'Population');
+    await drawLink(page, 'Population', 'Births');
+    await drawLink(page, 'Population', 'Deaths');
+    await page.keyboard.press('+');
+    await drawLink(page, 'Deaths', 'Population');
+    await page.keyboard.press('-');
+    await drawLink(page, 'Food', 'Population');
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('tab', { name: 'Loops' }).click();
+    const balancing = page.getByTestId('loop-entry').filter({ hasText: 'Population → Deaths' });
+    await balancing.getByRole('button', { name: 'Add marker' }).click();
+    await expect(loops(page)).toHaveCount(1);
+
+    // Isolate it: only its two variables, two links and marker remain on the canvas.
+    await balancing.getByRole('button', { name: 'Isolate this loop' }).click();
+    const bar = page.getByRole('status', { name: 'Isolated loop' });
+    await expect(bar).toContainText('B1');
+    await expect(variable(page, 'Population')).toHaveCount(1);
+    await expect(variable(page, 'Deaths')).toHaveCount(1);
+    await expect(variable(page, 'Births')).toHaveCount(0);
+    await expect(variable(page, 'Food')).toHaveCount(0);
+    await expect(links(page)).toHaveCount(2);
+    await expect(loops(page)).toHaveCount(1);
+
+    // The export defaults to just the loop.
+    await bar.getByRole('button', { name: 'Export' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export' });
+    await expect(dialog.getByRole('radio', { name: 'Only loop B1' })).toBeChecked();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Download PNG' }).click();
+    expect((await download).suggestedFilename()).toBe('Isolation - B1.png');
+
+    // Esc clears the selection first, then leaves the isolated view.
+    await variable(page, 'Deaths').click();
+    await page.keyboard.press('Escape');
+    await expect(bar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bar).toHaveCount(0);
+    await expect(variable(page, 'Food')).toHaveCount(1);
+    await expect(links(page)).toHaveCount(5);
+
+    // Isolation ends by itself when the loop is broken.
+    await balancing.getByRole('button', { name: 'Isolate this loop' }).click();
+    await expect(bar).toBeVisible();
+    await variable(page, 'Deaths').click();
+    await page.keyboard.press('Delete');
+    await expect(bar).toHaveCount(0);
+    await expect(variable(page, 'Births')).toHaveCount(1);
+    await expect(variable(page, 'Deaths')).toHaveCount(0);
+  });
+
   test('moves, renames, styles, deletes and uses layers, shapes, text and diagrams', async ({
     page,
   }) => {

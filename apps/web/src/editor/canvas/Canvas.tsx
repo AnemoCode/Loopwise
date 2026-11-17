@@ -26,6 +26,7 @@ import { useIsDark } from '../../lib/theme';
 import { editable, fitBox, nextLoopLabel, zoomTo } from '../actions';
 import { useEditorCtx } from '../context';
 import { useDocView } from '../docView';
+import { useIsolatedLoop } from '../isolation';
 import { createPresencePublisher, type Peer } from '../presence';
 import { LOCAL } from '../session';
 import { editor, useEditor } from '../store';
@@ -87,11 +88,17 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     () => peers.filter((p) => p.diagramId === diagramId),
     [peers, diagramId],
   );
+  // An isolated loop shows only its own elements; everything else is left out of the scene.
+  const isolated = useIsolatedLoop();
   const elements = useMemo(() => {
     let els = diagram?.elements ?? {};
+    if (isolated) {
+      const ids = isolated.ids;
+      els = Object.fromEntries(Object.entries(els).filter(([id]) => ids.has(id)));
+    }
     for (const p of localPeers) els = applyGesture(els, p.gesture);
     return applyGesture(els, gesture);
-  }, [diagram, localPeers, gesture]);
+  }, [diagram, isolated, localPeers, gesture]);
   const layers = useMemo(() => diagram?.layers ?? {}, [diagram]);
   const variableName = useCallback(
     (id: string) => view.variables[id]?.name ?? '',
@@ -122,6 +129,14 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     fitted.current = diagramId;
     set({ viewport: fitBox(layoutRef.current.bbox, size.w, size.h, 1) });
   }, [diagramId, size.w, size.h, set]);
+  // Frame the loop when one is isolated (switching loops reframes too).
+  const isolatedKey = isolated?.loop.key;
+  useEffect(() => {
+    if (isolatedKey && sizeRef.current.w)
+      set({
+        viewport: fitBox(layoutRef.current.bbox, sizeRef.current.w, sizeRef.current.h, 1.5),
+      });
+  }, [isolatedKey, set]);
   const fitNonce = useEditor((s) => s.fitNonce);
   useEffect(() => {
     if (fitNonce)
@@ -667,7 +682,9 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     canEdit &&
     tool === 'select' &&
     !gesture &&
-    !editing
+    !editing &&
+    // New links would connect to the hidden part of the diagram: draw them in the full view.
+    !isolated
       ? layout.byId.get(hover)
       : undefined;
   const linkDraft = gesture?.kind === 'link' ? gesture : null;

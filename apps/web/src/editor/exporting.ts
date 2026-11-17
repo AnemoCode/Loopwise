@@ -7,7 +7,8 @@ export type ExportFormat = 'png' | 'svg' | 'pdf' | 'mdl' | 'json';
 
 export interface ExportOptions {
   format: ExportFormat;
-  scope: 'diagram' | 'selection' | 'all';
+  /** `loop`: just the isolated loop's elements. */
+  scope: 'diagram' | 'selection' | 'loop' | 'all';
   scale: number;
   background: 'white' | 'transparent' | 'theme';
   dark: boolean;
@@ -57,6 +58,24 @@ export function mdlPreflight(snap: ProjectSnapshot): string[] {
   return writeMdl(snap).warnings;
 }
 
+/** An isolated loop to export on its own. */
+export interface LoopExport {
+  ids: Set<string>;
+  /** Used in the file name, e.g. "R1". */
+  name: string;
+}
+
+/** Which elements an export renders: everything, the selection (with links between), or a loop. */
+export function exportFilter(
+  o: Pick<ExportOptions, 'scope'>,
+  selection: string[],
+  loop: LoopExport | undefined,
+): Pick<SvgOptions, 'only' | 'exact'> {
+  if (o.scope === 'loop' && loop) return { only: loop.ids, exact: true };
+  if (o.scope === 'selection' && selection.length) return { only: new Set(selection) };
+  return {};
+}
+
 /** Run an export and trigger the browser download. */
 export async function runExport(
   snap: ProjectSnapshot,
@@ -64,13 +83,16 @@ export async function runExport(
   diagramId: string,
   selection: string[],
   o: ExportOptions,
+  loop?: LoopExport,
 ): Promise<void> {
   const base = safeFilename(projectName);
   const diagrams = Object.values(snap.diagrams).sort(byKey((d) => d.order));
   const current = snap.diagrams[diagramId]!;
+  const isLoop = o.scope === 'loop' && !!loop;
   const name = (d: { name: string }) =>
-    diagrams.length > 1 ? `${base} - ${safeFilename(d.name)}` : base;
-  const only = o.scope === 'selection' && selection.length ? new Set(selection) : undefined;
+    (diagrams.length > 1 ? `${base} - ${safeFilename(d.name)}` : base) +
+    (isLoop ? ` - ${safeFilename(loop.name)}` : '');
+  const filter = exportFilter(o, selection, loop);
 
   switch (o.format) {
     case 'json': {
@@ -96,7 +118,11 @@ export async function runExport(
     case 'svg': {
       const targets = o.scope === 'all' ? diagrams : [current];
       for (const d of targets) {
-        const { svg } = renderDiagramSvg(snap, d.id, svgOptions(o, { only, title: d.name }));
+        const { svg } = renderDiagramSvg(
+          snap,
+          d.id,
+          svgOptions(o, { ...filter, title: isLoop ? `${d.name} - ${loop.name}` : d.name }),
+        );
         downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${name(d)}.svg`);
       }
       return;
@@ -104,7 +130,7 @@ export async function runExport(
     case 'png': {
       const targets = o.scope === 'all' ? diagrams : [current];
       for (const d of targets) {
-        const { svg, width, height } = renderDiagramSvg(snap, d.id, svgOptions(o, { only }));
+        const { svg, width, height } = renderDiagramSvg(snap, d.id, svgOptions(o, filter));
         downloadBlob(await svgToPng(svg, width, height, o.scale), `${name(d)}.png`);
       }
       return;
@@ -117,7 +143,7 @@ export async function runExport(
         const { svg, width, height } = renderDiagramSvg(
           snap,
           d.id,
-          svgOptions(o, { only, fontMode: 'pdf' }),
+          svgOptions(o, { ...filter, fontMode: 'pdf' }),
         );
         const orientation = width >= height ? 'landscape' : 'portrait';
         if (!pdf)
@@ -137,7 +163,7 @@ export async function runExport(
         }
       }
       pdf!.setProperties({ title: projectName, creator: 'Loopwise' });
-      downloadBlob(pdf!.output('blob'), `${base}.pdf`);
+      downloadBlob(pdf!.output('blob'), `${isLoop ? name(current) : base}.pdf`);
       return;
     }
   }

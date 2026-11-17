@@ -13,6 +13,7 @@ import { EditorContext, useEditorCtx, type EditorCtx } from './context';
 import { EditorDialogs } from './dialogs';
 import { DocStore, useDocView } from './docView';
 import { Inspector } from './Inspector';
+import { IsolationBar, useIsolationGuard } from './isolation';
 import { createPresencePublisher, usePeers } from './presence';
 import { createSession, type Session } from './session';
 import { useEditor } from './store';
@@ -135,6 +136,7 @@ function EditorLayout({ peers }: { peers: ReturnType<typeof usePeers> }) {
   const [params, setParams] = useSearchParams();
   const { diagramId, layerId, panelOpen } = useEditor();
   const set = useEditor((s) => s.set);
+  useIsolationGuard();
 
   // Active diagram: URL ?d=…, else the first one. Keep the URL in sync so links can point at a diagram.
   useEffect(() => {
@@ -179,6 +181,9 @@ function EditorLayout({ peers }: { peers: ReturnType<typeof usePeers> }) {
             <Canvas peers={peers} />
             <div className="pointer-events-none absolute left-3 top-3">
               <Toolbar />
+            </div>
+            <div className="pointer-events-none absolute inset-x-16 top-3 flex justify-center">
+              <IsolationBar />
             </div>
             <div className="pointer-events-none absolute bottom-3 left-3">
               <ZoomControls onFit={() => set({ fitNonce: Date.now() })} />

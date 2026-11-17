@@ -32,6 +32,15 @@ export type Editing =
   | { kind: 'new-variable'; x: number; y: number; linkFrom?: string }
   | { kind: 'new-text'; x: number; y: number };
 
+/** A single feedback loop shown on its own (local view state, never shared). */
+export interface Isolation {
+  diagramId: string;
+  /** `FoundLoop.key` of the isolated loop. */
+  loopKey: string;
+  /** Viewport to go back to when leaving the isolated view. */
+  returnTo: Viewport;
+}
+
 export type PanelTab = 'design' | 'layers' | 'comments' | 'loops' | 'history';
 
 interface EditorState {
@@ -48,6 +57,7 @@ interface EditorState {
   panelTab: PanelTab;
   /** Links highlighted by the loops panel. */
   highlight: string[];
+  isolated: Isolation | null;
   openThread: string | null;
   draftComment: { x: number; y: number; elementId?: string } | null;
   followClientId: number | null;
@@ -73,6 +83,7 @@ const initial = {
   panelOpen: true,
   panelTab: 'design' as PanelTab,
   highlight: [],
+  isolated: null,
   openThread: null,
   draftComment: null,
   followClientId: null,

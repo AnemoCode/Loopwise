@@ -15,6 +15,7 @@ import {
   findLoops,
   matchLoopMarkers,
   initDoc,
+  loopElementIds,
   moveElements,
   pasteElements,
   renameVariable,
@@ -259,6 +260,27 @@ describe('loop analysis', () => {
     expect(m.get(pair.key)).toBe(near);
     expect(m.has(tri.key)).toBe(false); // the R markers can't mark a balancing loop
     expect([...m.values()]).not.toContain(far);
+  });
+
+  it('lists exactly the elements of one loop', () => {
+    const { doc, diagramId, layerId } = setup();
+    const a = addVariableNode(doc, diagramId, { name: 'A', x: 0, y: 0, layerId });
+    const b = addVariableNode(doc, diagramId, { name: 'B', x: 100, y: 100, layerId });
+    const c = addVariableNode(doc, diagramId, { name: 'C', x: -100, y: 100, layerId });
+    const d = addVariableNode(doc, diagramId, { name: 'D', x: 300, y: 0, layerId });
+    const ab = link(doc, diagramId, layerId, a, b, '+');
+    const bc = link(doc, diagramId, layerId, b, c, '-');
+    const ca = link(doc, diagramId, layerId, c, a, '+');
+    const ac = link(doc, diagramId, layerId, a, c, '+'); // chord: part of the A <-> C loop only
+    link(doc, diagramId, layerId, b, d, '+'); // leaves the loop
+    const diagram = toSnapshot(doc).diagrams[diagramId]!;
+    const { loops } = findLoops(diagram);
+    const tri = loops.find((l) => l.variableIds.length === 3)!;
+    expect([...loopElementIds(diagram, tri)].sort()).toEqual([a, b, c, ab, bc, ca].sort());
+    const pair = loops.find((l) => l.variableIds.length === 2)!;
+    expect([...loopElementIds(diagram, pair, 'missing-marker')].sort()).toEqual(
+      [a, c, ca, ac].sort(),
+    );
   });
 });
 

@@ -179,3 +179,19 @@ export function matchLoopMarkers(diagram: Diagram, loops: FoundLoop[]): Map<stri
   }
   return result;
 }
+
+/**
+ * The elements that make up one loop on the canvas: its links, the variable nodes they connect and
+ * (when given) its marker. Other links between the same variables are left out, so the loop reads
+ * on its own.
+ */
+export function loopElementIds(diagram: Diagram, loop: FoundLoop, markerId?: string): Set<string> {
+  const ids = new Set<string>();
+  for (const id of loop.linkIds) {
+    const link = diagram.elements[id];
+    if (link?.type !== 'link') continue;
+    ids.add(link.id).add(link.from).add(link.to);
+  }
+  if (markerId && diagram.elements[markerId]) ids.add(markerId);
+  return ids;
+}

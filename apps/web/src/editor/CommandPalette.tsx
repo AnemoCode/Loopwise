@@ -1,11 +1,12 @@
 import * as RDialog from '@radix-ui/react-dialog';
 import { Search } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
-import { addDiagram } from '@cld/model';
+import { addDiagram, findLoops, matchLoopMarkers } from '@cld/model';
 import { cx, Kbd } from '../components/ui';
 import { setThemePref } from '../lib/theme';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
+import { exitIsolation, isolateLoop } from './isolation';
 import { LOCAL } from './session';
 import { useEditor, type Tool } from './store';
 
@@ -113,6 +114,29 @@ function PaletteBody({ close }: { close: () => void }) {
       });
     }
     if (ctx.canComment) list.push(tool('comment', 'Add comment', 'C'));
+    // Isolate a loop by its marker (R1, B2, …) on the current diagram.
+    const d = current ? view.snapshot.diagrams[current] : undefined;
+    if (d) {
+      const loops = findLoops(d).loops;
+      for (const [key, markerId] of matchLoopMarkers(d, loops)) {
+        const m = d.elements[markerId];
+        if (m?.type !== 'loop') continue;
+        list.push({
+          id: `iso-${key}`,
+          label: `Isolate loop ${m.label}${m.name ? ` · ${m.name}` : ''}`,
+          group: 'Actions',
+          run: () => isolateLoop(key),
+        });
+      }
+    }
+    if (useEditor.getState().isolated)
+      list.push({
+        id: 'show-all',
+        label: 'Show whole diagram (leave isolated loop)',
+        hint: 'Esc',
+        group: 'Actions',
+        run: () => exitIsolation(),
+      });
     list.push(
       {
         id: 'loops',

@@ -14,6 +14,7 @@ import {
   pastePayload,
 } from './actions';
 import type { EditorCtx } from './context';
+import { exitIsolation } from './isolation';
 import { editor, useEditor, type Tool } from './store';
 import type { DiagramLayout } from '@cld/render';
 
@@ -113,6 +114,17 @@ export function useShortcuts(
         return;
       }
       if (key === 'escape') {
+        // Esc first clears what's in progress; once there's nothing left, it leaves an isolated loop.
+        const idle =
+          !st.selection.length &&
+          st.tool === 'select' &&
+          !st.draftComment &&
+          !st.openThread &&
+          st.followClientId === null;
+        if (idle && st.isolated) {
+          exitIsolation();
+          return;
+        }
         set({
           selection: [],
           tool: 'select',

@@ -5,6 +5,7 @@ import {
   Bold,
   Circle,
   Diamond,
+  Focus,
   Hexagon,
   Italic,
   RectangleHorizontal,
@@ -35,6 +36,7 @@ import { cx, Input, Segmented, Select, Swatches, Textarea } from '../components/
 import { applyStyle, editable, patchElements, reorder } from './actions';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
+import { toggleIsolation } from './isolation';
 import { LOCAL } from './session';
 import { useEditor } from './store';
 
@@ -604,6 +606,7 @@ function LoopSection({ loop }: { loop: LoopMarker }) {
   const mismatch =
     marks && marks.kind !== '?' && loop.kind !== 'custom' && marks.kind !== loop.kind;
   const name = (id: string) => view.variables[id]?.name ?? '?';
+  const isolated = useEditor((s) => !!marks && s.isolated?.loopKey === marks.key);
   return (
     <Section title="Loop">
       <div
@@ -620,6 +623,15 @@ function LoopSection({ loop }: { loop: LoopMarker }) {
           </>
         ) : (
           <span className="text-muted">Not attached to a detected loop.</span>
+        )}
+        {marks && (
+          <button
+            className="mt-1.5 flex items-center gap-1.5 font-medium text-accent-600 hover:underline dark:text-accent-300"
+            onClick={() => toggleIsolation(marks.key)}
+          >
+            <Focus className="size-3.5" />
+            {isolated ? 'Show the whole diagram' : 'Isolate this loop'}
+          </button>
         )}
         {mismatch && (
           <div className="mt-1.5 flex items-center gap-2 text-amber-700 dark:text-amber-300">

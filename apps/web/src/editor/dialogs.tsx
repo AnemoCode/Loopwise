@@ -11,7 +11,15 @@ import { timeAgo } from '../lib/time';
 import { CommandPalette } from './CommandPalette';
 import { ShareDialog } from './ShareDialog';
 import { useEditorCtx } from './context';
-import { mdlPreflight, runExport, type ExportFormat, type ExportOptions } from './exporting';
+import {
+  exportFilter,
+  mdlPreflight,
+  runExport,
+  type ExportFormat,
+  type ExportOptions,
+  type LoopExport,
+} from './exporting';
+import { useIsolatedLoop } from './isolation';
 import { useEditor } from './store';
 
 export function EditorDialogs() {
@@ -42,9 +50,18 @@ const FORMATS: { value: ExportFormat; label: string; hint: string }[] = [
 function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) {
   const { store, projectName } = useEditorCtx();
   const { diagramId, selection } = useEditor();
+  // While a loop is isolated, the export defaults to just that loop.
+  const isolated = useIsolatedLoop();
+  const loop = useMemo<LoopExport | undefined>(
+    () =>
+      isolated
+        ? { ids: isolated.ids, name: isolated.marker?.label || `${isolated.loop.kind} loop` }
+        : undefined,
+    [isolated],
+  );
   const [o, setO] = useState<ExportOptions>({
     format: 'png',
-    scope: 'diagram',
+    scope: isolated ? 'loop' : 'diagram',
     scale: 2,
     background: 'white',
     dark: false,
@@ -61,17 +78,17 @@ function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) 
         theme: o.dark ? undefined : lightTheme,
         background: null,
         includeHidden: o.includeHidden,
-        only: o.scope === 'selection' && selection.length ? new Set(selection) : undefined,
+        ...exportFilter({ scope: o.scope }, selection, loop),
       }).svg;
     } catch {
       return null;
     }
-  }, [snap, diagramId, visual, o.dark, o.includeHidden, o.scope, selection]);
+  }, [snap, diagramId, visual, o.dark, o.includeHidden, o.scope, selection, loop]);
 
   const go = async () => {
     setBusy(true);
     try {
-      await runExport(snap, projectName, diagramId!, selection, o);
+      await runExport(snap, projectName, diagramId!, selection, o, loop);
       onOpenChange(false);
     } catch (e) {
       toast.error(`Export failed: ${errorMessage(e)}`);
@@ -114,7 +131,9 @@ function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) 
                   f.value === 'mdl' || f.value === 'json'
                     ? 'all'
                     : o.scope === 'all' && f.value !== 'pdf'
-                      ? 'diagram'
+                      ? loop
+                        ? 'loop'
+                        : 'diagram'
                       : o.scope,
               })
             }
@@ -156,6 +175,9 @@ function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) 
               value={o.scope}
               onChange={(scope) => setO({ ...o, scope })}
               options={[
+                ...(loop
+                  ? [{ value: 'loop' as const, label: 'Loop', title: `Only loop ${loop.name}` }]
+                  : []),
                 { value: 'diagram', label: 'Diagram' },
                 ...(selection.length ? [{ value: 'selection' as const, label: 'Selection' }] : []),
                 { value: 'all', label: 'All diagrams' },
