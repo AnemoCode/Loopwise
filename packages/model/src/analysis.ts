@@ -197,16 +197,39 @@ export function loopElementIds(diagram: Diagram, loop: FoundLoop, markerId?: str
 }
 
 /**
- * External inputs of a loop on the canvas: the links that point into one of its variable nodes from
- * a node outside `loopIds` (see `loopElementIds`), plus those source nodes.
+ * External inputs of a loop on the canvas: the links into its variable nodes (`loopIds`, see
+ * `loopElementIds`) from variables that influence the loop without being influenced by it, directly
+ * or through other variables, plus those source nodes. Variables the loop feeds back to belong to
+ * its feedback structure (another loop through it), so they are not external.
  */
-export function loopInputIds(diagram: Diagram, loopIds: Set<string>): Set<string> {
+export function loopInputIds(diagram: Diagram, loop: FoundLoop, loopIds: Set<string>): Set<string> {
+  const variableOf = new Map<string, string>();
+  const next = new Map<string, string[]>();
+  for (const el of Object.values(diagram.elements))
+    if (el.type === 'variable') variableOf.set(el.id, el.variableId);
+  const links = Object.values(diagram.elements).filter((e) => e.type === 'link');
+  for (const l of links) {
+    const a = variableOf.get(l.from);
+    const b = variableOf.get(l.to);
+    if (a !== undefined && b !== undefined) next.set(a, [...(next.get(a) ?? []), b]);
+  }
+  // Everything the loop influences.
+  const inLoop = new Set(loop.variableIds);
+  const reached = new Set(loop.variableIds);
+  const queue = [...loop.variableIds];
+  while (queue.length)
+    for (const v of next.get(queue.pop()!) ?? [])
+      if (!reached.has(v)) {
+        reached.add(v);
+        queue.push(v);
+      }
   const ids = new Set<string>();
-  for (const el of Object.values(diagram.elements)) {
-    if (el.type !== 'link' || !loopIds.has(el.to) || loopIds.has(el.from)) continue;
-    if (diagram.elements[el.to]?.type !== 'variable') continue;
-    if (diagram.elements[el.from]?.type !== 'variable') continue;
-    ids.add(el.id).add(el.from);
+  for (const l of links) {
+    const from = variableOf.get(l.from);
+    const to = variableOf.get(l.to);
+    if (from === undefined || to === undefined || !loopIds.has(l.to) || !inLoop.has(to)) continue;
+    if (reached.has(from)) continue;
+    ids.add(l.id).add(l.from);
   }
   return ids;
 }

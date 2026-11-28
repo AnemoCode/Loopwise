@@ -1,4 +1,4 @@
-import { Download, LogIn, RotateCcw, X } from 'lucide-react';
+import { Download, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -10,7 +10,7 @@ import {
   type FoundLoop,
   type LoopMarker,
 } from '@cld/model';
-import { Button, cx, IconButton, Kbd } from '../components/ui';
+import { Button, cx, IconButton } from '../components/ui';
 import { applyGesture, geometryOf, withGeometry } from './canvas/gestures';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
@@ -80,7 +80,7 @@ export function useIsolatedLoop(): IsolatedLoop | null {
     const entry = loops?.entries.find((e) => e.loop.key === isolated?.loopKey);
     if (!diagram || !entry) return null;
     const loopIds = loopElementIds(diagram, entry.loop, entry.marker?.id);
-    const inputIds = loopInputIds(diagram, loopIds);
+    const inputIds = loopInputIds(diagram, entry.loop, loopIds);
     return {
       ...entry,
       ids: showInputs ? new Set([...loopIds, ...inputIds]) : loopIds,
@@ -268,7 +268,31 @@ export function LoopBadge({ kind, className }: { kind: FoundLoop['kind']; classN
   );
 }
 
-/** Floating bar over the canvas while a loop is isolated. */
+/** Accent colors of a loop kind, for the focus card and the frame around the canvas. */
+const KIND_TONE = {
+  R: { text: 'text-emerald-700 dark:text-emerald-300', ring: 'ring-emerald-500/50' },
+  B: { text: 'text-sky-700 dark:text-sky-300', ring: 'ring-sky-500/50' },
+  '?': { text: 'text-muted', ring: 'ring-[var(--ring)]/40' },
+} as const;
+
+const KIND_NAME = { R: 'Reinforcing loop', B: 'Balancing loop', '?': 'Feedback loop' } as const;
+
+/** Frames the canvas in the loop's color while it is isolated, so the focus mode is unmistakable. */
+export function IsolationFrame() {
+  const current = useIsolatedLoop();
+  if (!current) return null;
+  return (
+    <div
+      aria-hidden
+      className={cx(
+        'pointer-events-none absolute inset-0 ring-2 ring-inset transition-shadow',
+        KIND_TONE[current.loop.kind].ring,
+      )}
+    />
+  );
+}
+
+/** Card over the canvas while a loop is isolated: what is shown, and what can be done with it. */
 export function IsolationBar() {
   const { store } = useEditorCtx();
   const view = useDocView(store);
@@ -277,61 +301,90 @@ export function IsolationBar() {
   const diagramId = useEditor((s) => s.diagramId);
   const set = useEditor((s) => s.set);
   if (!current) return null;
-  const path = [...current.loop.variableIds, current.loop.variableIds[0]!]
+  const { loop, marker } = current;
+  const path = [...loop.variableIds, loop.variableIds[0]!]
     .map((id) => view.variables[id]?.name ?? '?')
     .join(' → ');
   const elements = view.snapshot.diagrams[diagramId ?? '']?.elements ?? {};
   // Counted by variable: several links may come from the same one.
   const inputCount = [...current.inputIds].filter((id) => elements[id]?.type === 'variable').length;
   const arranged = current.geometry !== NO_GEOMETRY;
+  const tone = KIND_TONE[loop.kind];
   return (
     <div
       role="status"
       aria-label="Isolated loop"
-      className="pointer-events-auto flex max-w-full items-center gap-2.5 rounded-xl border border-app bg-surface py-1.5 pl-2 pr-1.5 shadow-lg animate-pop"
+      className="pointer-events-auto w-[min(28rem,100%)] overflow-hidden rounded-2xl border border-app bg-surface shadow-xl animate-pop"
     >
-      <LoopBadge kind={current.loop.kind} />
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-app">{loopTitle(current)}</div>
-        <div className="truncate text-xs text-muted" title={path}>
-          {path}
+      <div className="flex items-start gap-3 px-3.5 pb-2.5 pt-3">
+        <LoopBadge kind={loop.kind} className="mt-0.5 size-8 text-sm" />
+        <div className="min-w-0 flex-1">
+          <div className={cx('text-[11px] font-semibold uppercase tracking-wide', tone.text)}>
+            {KIND_NAME[loop.kind]} · in focus
+          </div>
+          <div className="truncate text-sm font-semibold text-app">
+            {marker ? loopTitle(current) : `${loop.variableIds.length} variables`}
+          </div>
+          <div className="truncate text-xs text-muted" title={path}>
+            {path}
+          </div>
         </div>
-      </div>
-      <div className="ml-1 flex shrink-0 items-center gap-1">
-        <Button
+        <IconButton
           size="sm"
-          variant="ghost"
-          aria-pressed={showInputs}
+          label="Show the whole diagram"
+          shortcut="Esc"
+          className="-mr-1 -mt-0.5 shrink-0 text-muted"
+          onClick={() => exitIsolation()}
+        >
+          <X className="size-4" />
+        </IconButton>
+      </div>
+      <div className="flex items-center gap-1 border-t border-app bg-surface-2/60 px-2 py-1.5">
+        <button
+          role="switch"
+          aria-checked={showInputs}
+          aria-label="External inputs"
           disabled={!inputCount}
-          className={cx(
-            showInputs &&
-              'bg-accent-100 text-accent-700 hover:bg-accent-100 dark:bg-accent-500/20 dark:text-accent-300',
-          )}
           title={
             inputCount
-              ? `${showInputs ? 'Hide' : 'Show'} the variables that influence this loop from outside it`
+              ? 'Variables that influence this loop from outside, without being influenced by it'
               : 'Nothing outside this loop influences it'
           }
           onClick={() => set({ showLoopInputs: !showInputs })}
+          className="flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-sm text-app hover:bg-surface-2 disabled:pointer-events-none disabled:opacity-50"
         >
-          <LogIn className="size-4" /> Inputs
-          {inputCount > 0 && <span className="text-xs opacity-70">{inputCount}</span>}
-        </Button>
-        {arranged && (
-          <IconButton
-            size="sm"
-            label="Reset layout to the diagram's"
-            onClick={() => resetLoopLayout()}
+          <span
+            className={cx(
+              'relative h-4 w-7 shrink-0 rounded-full transition-colors',
+              showInputs ? 'bg-accent-600' : 'bg-[var(--border)]',
+            )}
           >
-            <RotateCcw className="size-4" />
-          </IconButton>
-        )}
-        <Button size="sm" variant="ghost" onClick={() => set({ dialog: 'export' })}>
-          <Download className="size-4" /> Export
-        </Button>
-        <Button size="sm" onClick={() => exitIsolation()} title="Show the whole diagram (Esc)">
-          <X className="size-4" /> Show all <Kbd>Esc</Kbd>
-        </Button>
+            <span
+              className={cx(
+                'absolute top-0.5 size-3 rounded-full bg-white shadow-sm transition-[left]',
+                showInputs ? 'left-3.5' : 'left-0.5',
+              )}
+            />
+          </span>
+          <span className="truncate">External inputs</span>
+          <span className="rounded-full bg-surface px-1.5 text-xs tabular-nums text-muted">
+            {inputCount}
+          </span>
+        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {arranged && (
+            <IconButton
+              size="sm"
+              label="Reset layout to the diagram's"
+              onClick={() => resetLoopLayout()}
+            >
+              <RotateCcw className="size-4" />
+            </IconButton>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => set({ dialog: 'export' })}>
+            <Download className="size-4" /> Export
+          </Button>
+        </div>
       </div>
     </div>
   );

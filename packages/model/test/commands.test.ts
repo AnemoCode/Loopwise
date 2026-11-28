@@ -286,19 +286,21 @@ describe('loop analysis', () => {
 
   it('lists the external inputs of a loop', () => {
     const { doc, diagramId, layerId } = setup();
-    const a = addVariableNode(doc, diagramId, { name: 'A', x: 0, y: 0, layerId });
-    const b = addVariableNode(doc, diagramId, { name: 'B', x: 100, y: 100, layerId });
-    const c = addVariableNode(doc, diagramId, { name: 'C', x: 300, y: 0, layerId });
-    const d = addVariableNode(doc, diagramId, { name: 'D', x: 300, y: 200, layerId });
-    link(doc, diagramId, layerId, a, b, '+');
-    link(doc, diagramId, layerId, b, a, '-');
-    const cb = link(doc, diagramId, layerId, c, b, '+'); // input
-    link(doc, diagramId, layerId, a, d, '+'); // output: not an input
-    link(doc, diagramId, layerId, d, c, '+'); // feeds the input, but not the loop itself
+    const v = (name: string, x: number) =>
+      addVariableNode(doc, diagramId, { name, x, y: 0, layerId });
+    const [a, b, c, d, e, f] = ['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => v(n, i * 100));
+    link(doc, diagramId, layerId, a!, b!, '+');
+    link(doc, diagramId, layerId, b!, a!, '-');
+    const cb = link(doc, diagramId, layerId, c!, b!, '+'); // external input
+    link(doc, diagramId, layerId, f!, c!, '+'); // feeds the input, not the loop
+    link(doc, diagramId, layerId, a!, d!, '+'); // output
+    link(doc, diagramId, layerId, d!, b!, '+'); // D is driven by the loop: feedback, not input
+    link(doc, diagramId, layerId, e!, a!, '+'); // E is driven by the loop through D: not input
+    link(doc, diagramId, layerId, d!, e!, '+');
     const diagram = toSnapshot(doc).diagrams[diagramId]!;
-    const loop = findLoops(diagram).loops[0]!;
+    const loop = findLoops(diagram).loops.find((l) => l.variableIds.length === 2)!;
     const ids = loopElementIds(diagram, loop);
-    expect([...loopInputIds(diagram, ids)].sort()).toEqual([c, cb].sort());
+    expect([...loopInputIds(diagram, loop, ids)].sort()).toEqual([c, cb].sort());
   });
 });
 

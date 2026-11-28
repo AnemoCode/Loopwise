@@ -13,7 +13,7 @@ import { EditorContext, useEditorCtx, type EditorCtx } from './context';
 import { EditorDialogs } from './dialogs';
 import { DocStore, useDocView } from './docView';
 import { Inspector } from './Inspector';
-import { IsolationBar, useIsolationGuard } from './isolation';
+import { IsolationBar, IsolationFrame, useIsolationGuard } from './isolation';
 import { createPresencePublisher, usePeers } from './presence';
 import { createSession, type Session } from './session';
 import { useEditor } from './store';
@@ -179,6 +179,7 @@ function EditorLayout({ peers }: { peers: ReturnType<typeof usePeers> }) {
         <EditorContextMenu>
           <div className="relative min-w-0 flex-1">
             <Canvas peers={peers} />
+            <IsolationFrame />
             <div className="pointer-events-none absolute left-3 top-3">
               <Toolbar />
             </div>

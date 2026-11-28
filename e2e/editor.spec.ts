@@ -122,16 +122,16 @@ test.describe('single-user editing', () => {
     await expect(links(page)).toHaveCount(2);
     await expect(loops(page)).toHaveCount(1);
 
-    // External inputs (Food → Population, Births → Population) can be shown and hidden; the link
-    // back from the loop to Births is not an input.
-    const inputs = bar.getByRole('button', { name: /^Inputs/ });
-    await expect(inputs).toHaveText('Inputs2');
-    await expect(inputs).toHaveAttribute('aria-pressed', 'false');
+    // External inputs can be shown and hidden: only Food, as Births is itself driven by the loop
+    // (Population → Births), so it isn't external.
+    const inputs = bar.getByRole('switch', { name: 'External inputs' });
+    await expect(inputs).toContainText('1');
+    await expect(inputs).toHaveAttribute('aria-checked', 'false');
     await inputs.click();
-    await expect(inputs).toHaveAttribute('aria-pressed', 'true');
+    await expect(inputs).toHaveAttribute('aria-checked', 'true');
     await expect(variable(page, 'Food')).toHaveCount(1);
-    await expect(variable(page, 'Births')).toHaveCount(1);
-    await expect(links(page)).toHaveCount(4);
+    await expect(variable(page, 'Births')).toHaveCount(0);
+    await expect(links(page)).toHaveCount(3);
     await inputs.click();
     await expect(variable(page, 'Food')).toHaveCount(0);
     await expect(links(page)).toHaveCount(2);
