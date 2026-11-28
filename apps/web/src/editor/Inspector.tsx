@@ -312,7 +312,8 @@ function LoopsPanel() {
       </p>
       {result.loops.length > 0 && (
         <p className="mt-1 flex items-center gap-1 px-1 text-xs text-muted">
-          <Focus className="size-3 shrink-0" /> Isolate a loop to see and export it on its own.
+          <Focus className="size-3 shrink-0" /> Isolate a loop to arrange and export it on its own;
+          the diagram stays as it is.
         </p>
       )}
       {groups.map((group) => (

@@ -41,6 +41,26 @@ export interface Isolation {
   returnTo: Viewport;
 }
 
+/** Position and size of an element, the part of it a loop's own layout can change. */
+export type Geometry = Partial<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+  control: Point | null;
+}>;
+
+/**
+ * How an isolated loop is arranged, apart from the diagram: geometry by element id, with steps to
+ * undo and redo. Local to this browser tab, so tidying a loop for an image never moves the diagram.
+ */
+export interface LoopLayout {
+  geometry: Record<string, Geometry>;
+  past: Record<string, Geometry>[];
+  future: Record<string, Geometry>[];
+}
+
 export type PanelTab = 'design' | 'layers' | 'comments' | 'loops' | 'history';
 
 interface EditorState {
@@ -58,6 +78,10 @@ interface EditorState {
   /** Links highlighted by the loops panel. */
   highlight: string[];
   isolated: Isolation | null;
+  /** Each isolated loop's own layout, by `loopLayoutKey`; kept while the project is open. */
+  loopLayouts: Record<string, LoopLayout>;
+  /** Show the variables that feed into an isolated loop from outside it. */
+  showLoopInputs: boolean;
   openThread: string | null;
   draftComment: { x: number; y: number; elementId?: string } | null;
   followClientId: number | null;
@@ -84,6 +108,8 @@ const initial = {
   panelTab: 'design' as PanelTab,
   highlight: [],
   isolated: null,
+  loopLayouts: {},
+  showLoopInputs: false,
   openThread: null,
   draftComment: null,
   followClientId: null,

@@ -13,6 +13,7 @@ import { ShareDialog } from './ShareDialog';
 import { useEditorCtx } from './context';
 import {
   exportFilter,
+  exportSnapshot,
   mdlPreflight,
   runExport,
   type ExportFormat,
@@ -55,7 +56,11 @@ function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) 
   const loop = useMemo<LoopExport | undefined>(
     () =>
       isolated
-        ? { ids: isolated.ids, name: isolated.marker?.label || `${isolated.loop.kind} loop` }
+        ? {
+            ids: isolated.ids,
+            name: isolated.marker?.label || `${isolated.loop.kind} loop`,
+            geometry: isolated.geometry,
+          }
         : undefined,
     [isolated],
   );
@@ -74,12 +79,16 @@ function ExportDialog({ onOpenChange }: { onOpenChange: (o: boolean) => void }) 
   const preview = useMemo(() => {
     if (!diagramId || !visual) return null;
     try {
-      return renderDiagramSvg(snap, diagramId, {
-        theme: o.dark ? undefined : lightTheme,
-        background: null,
-        includeHidden: o.includeHidden,
-        ...exportFilter({ scope: o.scope }, selection, loop),
-      }).svg;
+      return renderDiagramSvg(
+        exportSnapshot(snap, diagramId, { scope: o.scope }, loop),
+        diagramId,
+        {
+          theme: o.dark ? undefined : lightTheme,
+          background: null,
+          includeHidden: o.includeHidden,
+          ...exportFilter({ scope: o.scope }, selection, loop),
+        },
+      ).svg;
     } catch {
       return null;
     }

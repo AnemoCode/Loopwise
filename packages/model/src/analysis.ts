@@ -195,3 +195,18 @@ export function loopElementIds(diagram: Diagram, loop: FoundLoop, markerId?: str
   if (markerId && diagram.elements[markerId]) ids.add(markerId);
   return ids;
 }
+
+/**
+ * External inputs of a loop on the canvas: the links that point into one of its variable nodes from
+ * a node outside `loopIds` (see `loopElementIds`), plus those source nodes.
+ */
+export function loopInputIds(diagram: Diagram, loopIds: Set<string>): Set<string> {
+  const ids = new Set<string>();
+  for (const el of Object.values(diagram.elements)) {
+    if (el.type !== 'link' || !loopIds.has(el.to) || loopIds.has(el.from)) continue;
+    if (diagram.elements[el.to]?.type !== 'variable') continue;
+    if (diagram.elements[el.from]?.type !== 'variable') continue;
+    ids.add(el.id).add(el.from);
+  }
+  return ids;
+}

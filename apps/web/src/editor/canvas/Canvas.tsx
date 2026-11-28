@@ -23,10 +23,10 @@ import {
   type DiagramLayout,
 } from '@cld/render';
 import { useIsDark } from '../../lib/theme';
-import { editable, fitBox, nextLoopLabel, zoomTo } from '../actions';
+import { editable, fitBox, nextLoopLabel, straighten, zoomTo } from '../actions';
 import { useEditorCtx } from '../context';
 import { useDocView } from '../docView';
-import { useIsolatedLoop } from '../isolation';
+import { arrangeIsolated, useIsolatedLoop } from '../isolation';
 import { createPresencePublisher, type Peer } from '../presence';
 import { LOCAL } from '../session';
 import { editor, useEditor } from '../store';
@@ -41,6 +41,7 @@ import {
   resizeBox,
   resizeTo,
   snapMove,
+  withGeometry,
   type Handle,
 } from './gestures';
 import { ElementView } from './PrimView';
@@ -88,17 +89,22 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     () => peers.filter((p) => p.diagramId === diagramId),
     [peers, diagramId],
   );
-  // An isolated loop shows only its own elements; everything else is left out of the scene.
+  // An isolated loop shows only its own elements, arranged in its own layout; everything else is
+  // left out of the scene. Collaborators' gestures don't apply there: they edit the diagram.
   const isolated = useIsolatedLoop();
+  const baseElements = useMemo(() => {
+    const els = diagram?.elements ?? {};
+    if (!isolated) return els;
+    const ids = isolated.ids;
+    return Object.fromEntries(
+      Object.entries(withGeometry(els, isolated.geometry)).filter(([id]) => ids.has(id)),
+    );
+  }, [diagram, isolated]);
   const elements = useMemo(() => {
-    let els = diagram?.elements ?? {};
-    if (isolated) {
-      const ids = isolated.ids;
-      els = Object.fromEntries(Object.entries(els).filter(([id]) => ids.has(id)));
-    }
-    for (const p of localPeers) els = applyGesture(els, p.gesture);
+    let els = baseElements;
+    if (!isolated) for (const p of localPeers) els = applyGesture(els, p.gesture);
     return applyGesture(els, gesture);
-  }, [diagram, isolated, localPeers, gesture]);
+  }, [baseElements, isolated, localPeers, gesture]);
   const layers = useMemo(() => diagram?.layers ?? {}, [diagram]);
   const variableName = useCallback(
     (id: string) => view.variables[id]?.name ?? '',
@@ -112,6 +118,9 @@ export function Canvas({ peers }: { peers: Peer[] }) {
   layoutRef.current = layout;
   const elementsRef = useRef(elements);
   elementsRef.current = elements;
+  /** Elements as they are before the gesture in progress. */
+  const baseRef = useRef(baseElements);
+  baseRef.current = baseElements;
 
   // ---- size + initial fit per diagram
   useLayoutEffect(() => {
@@ -131,12 +140,14 @@ export function Canvas({ peers }: { peers: Peer[] }) {
   }, [diagramId, size.w, size.h, set]);
   // Frame the loop when one is isolated (switching loops reframes too).
   const isolatedKey = isolated?.loop.key;
+  const isolatedCount = isolated?.ids.size;
   useEffect(() => {
     if (isolatedKey && sizeRef.current.w)
       set({
         viewport: fitBox(layoutRef.current.bbox, sizeRef.current.w, sizeRef.current.h, 1.5),
       });
-  }, [isolatedKey, set]);
+    // Showing or hiding the external inputs reframes too.
+  }, [isolatedKey, isolatedCount, set]);
   const fitNonce = useEditor((s) => s.fitNonce);
   useEffect(() => {
     if (fitNonce)
@@ -362,7 +373,7 @@ export function Canvas({ peers }: { peers: Peer[] }) {
         if (handle === 'curve' && sel.type === 'link') {
           pending.current = { kind: 'curve', id: selId };
           set({ gesture: { kind: 'curve', id: selId, control: sel.control ?? lay.link!.handle } });
-        } else if ((handle === 'from' || handle === 'to') && sel.type === 'link') {
+        } else if ((handle === 'from' || handle === 'to') && sel.type === 'link' && !isolated) {
           const fixed = handle === 'from' ? sel.to : sel.from;
           pending.current = { kind: 'link', from: fixed, linkId: selId, end: handle };
           set({
@@ -462,7 +473,7 @@ export function Canvas({ peers }: { peers: Peer[] }) {
         return;
       }
       case 'resize': {
-        const el = diagram?.elements[p.id];
+        const el = baseRef.current[p.id];
         if (!el) return;
         set({
           gesture: {
@@ -474,7 +485,7 @@ export function Canvas({ peers }: { peers: Peer[] }) {
         return;
       }
       case 'curve': {
-        const link = diagram?.elements[p.id];
+        const link = baseRef.current[p.id];
         if (link?.type !== 'link') return;
         const a = layoutRef.current.byId.get(link.from)?.boundary;
         const b = layoutRef.current.byId.get(link.to)?.boundary;
@@ -551,7 +562,14 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     const dId = st.diagramId!;
     if (p?.kind === 'press' && p.wasSelected && !p.shift && st.selection.length > 1)
       set({ selection: [p.id] });
-    if (p?.kind === 'move' && g?.kind === 'move' && (g.dx || g.dy)) {
+    const arranged =
+      (p?.kind === 'move' || p?.kind === 'resize' || p?.kind === 'curve') &&
+      p.kind === g?.kind &&
+      !!diagram &&
+      arrangeIsolated(diagram, g);
+    if (arranged) {
+      // Done: the isolated loop's own layout was changed, not the diagram.
+    } else if (p?.kind === 'move' && g?.kind === 'move' && (g.dx || g.dy)) {
       moveElements(
         doc,
         dId,
@@ -559,12 +577,12 @@ export function Canvas({ peers }: { peers: Peer[] }) {
         LOCAL,
       );
     }
-    if (p?.kind === 'resize' && g?.kind === 'resize') {
+    if (!arranged && p?.kind === 'resize' && g?.kind === 'resize') {
       const el = diagram?.elements[g.id];
       if (el?.type === 'loop') updateElement(doc, dId, g.id, { r: Math.round(g.w / 2) }, LOCAL);
       else updateElement(doc, dId, g.id, { x: g.x, y: g.y, w: g.w, h: g.h }, LOCAL);
     }
-    if (p?.kind === 'curve' && g?.kind === 'curve')
+    if (!arranged && p?.kind === 'curve' && g?.kind === 'curve')
       updateElement(doc, dId, g.id, { control: g.control }, LOCAL);
     if (p?.kind === 'link' && g?.kind === 'link') {
       if (p.linkId && p.end) {
@@ -636,7 +654,7 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     const handle = target.closest('[data-handle]')?.getAttribute('data-handle');
     const st = editor();
     if (handle === 'curve' && st.selection.length === 1 && canEdit) {
-      updateElement(session.doc, st.diagramId!, st.selection[0]!, { control: null }, LOCAL);
+      straighten(ctx, st.selection);
       return;
     }
     const id = target.closest('[data-id]')?.getAttribute('data-id');
@@ -870,23 +888,25 @@ export function Canvas({ peers }: { peers: Peer[] }) {
             })}
           {showHandles && singleLayout!.link && (
             <>
-              {(['from', 'to'] as const).map((end) => {
-                const pt = end === 'from' ? singleLayout!.link!.start : singleLayout!.link!.end;
-                return (
-                  <circle
-                    key={end}
-                    data-handle={end}
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={5 / z}
-                    fill="white"
-                    stroke="#6366f1"
-                    strokeWidth={1.5}
-                    vectorEffect="non-scaling-stroke"
-                    style={{ cursor: 'move' }}
-                  />
-                );
-              })}
+              {/* Reconnecting would change the loop itself, so it's left to the full view. */}
+              {!isolated &&
+                (['from', 'to'] as const).map((end) => {
+                  const pt = end === 'from' ? singleLayout!.link!.start : singleLayout!.link!.end;
+                  return (
+                    <circle
+                      key={end}
+                      data-handle={end}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={5 / z}
+                      fill="white"
+                      stroke="#6366f1"
+                      strokeWidth={1.5}
+                      vectorEffect="non-scaling-stroke"
+                      style={{ cursor: 'move' }}
+                    />
+                  );
+                })}
               {effSingle!.type === 'link' && effSingle!.from !== effSingle!.to && (
                 <circle
                   data-handle="curve"

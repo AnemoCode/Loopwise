@@ -48,8 +48,10 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { ACCEPTED_FILES, readDiagramFile } from '../lib/files';
 import { keys } from '../lib/queries';
+import { redo, undo } from './actions';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
+import { useLoopLayoutHistory } from './isolation';
 import { uniqueUsers, type Peer } from './presence';
 import { LOCAL } from './session';
 import { useEditor } from './store';
@@ -61,6 +63,7 @@ export function TopBar({ peers }: { peers: Peer[] }) {
   const set = useEditor((s) => s.set);
   const panelOpen = useEditor((s) => s.panelOpen);
   const fileRef = useRef<HTMLInputElement>(null);
+  const loopHistory = useLoopLayoutHistory();
   const status = useSyncExternalStore(session.subscribe, () => session.status);
   const [, force] = useState(0);
   useEffect(() => {
@@ -105,8 +108,8 @@ export function TopBar({ peers }: { peers: Peer[] }) {
             size="sm"
             label="Undo"
             shortcut="⌘Z"
-            disabled={!session.undo.canUndo()}
-            onClick={() => session.undo.undo()}
+            disabled={!session.undo.canUndo() && !loopHistory.canUndo}
+            onClick={() => undo(ctx)}
           >
             <Undo2 className="size-4" />
           </IconButton>
@@ -114,8 +117,8 @@ export function TopBar({ peers }: { peers: Peer[] }) {
             size="sm"
             label="Redo"
             shortcut="⇧⌘Z"
-            disabled={!session.undo.canRedo()}
-            onClick={() => session.undo.redo()}
+            disabled={!session.undo.canRedo() && !loopHistory.canRedo}
+            onClick={() => redo(ctx)}
           >
             <Redo2 className="size-4" />
           </IconButton>
@@ -148,6 +151,17 @@ export function TopBar({ peers }: { peers: Peer[] }) {
             {ROLE_LABELS[role]}
           </span>
         )}
+        <Tooltip content="Export" shortcut="⌘E">
+          <Button
+            size="sm"
+            aria-label="Export"
+            className="px-2 sm:px-3"
+            onClick={() => set({ dialog: 'export' })}
+          >
+            <Download className="size-4" />
+            <span className="hidden sm:inline">Export</span>
+          </Button>
+        </Tooltip>
         <Button size="sm" variant="primary" onClick={() => set({ dialog: 'share' })}>
           <Share2 className="size-4" />
           <span className="hidden sm:inline">Share</span>
@@ -165,13 +179,6 @@ export function TopBar({ peers }: { peers: Peer[] }) {
               onSelect={() => set({ dialog: 'palette' })}
             >
               Search…
-            </MenuItem>
-            <MenuItem
-              icon={<Download className="size-4" />}
-              shortcut="⌘E"
-              onSelect={() => set({ dialog: 'export' })}
-            >
-              Export…
             </MenuItem>
             <MenuItem
               icon={<FileUp className="size-4" />}

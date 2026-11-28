@@ -2,6 +2,8 @@ import { writeMdl } from '@cld/mdl';
 import { byKey, type ProjectSnapshot } from '@cld/model';
 import { darkTheme, lightTheme, renderDiagramSvg, type SvgOptions } from '@cld/render';
 import { downloadBlob, safeFilename } from '../lib/download';
+import { withGeometry } from './canvas/gestures';
+import type { Geometry } from './store';
 
 export type ExportFormat = 'png' | 'svg' | 'pdf' | 'mdl' | 'json';
 
@@ -63,6 +65,21 @@ export interface LoopExport {
   ids: Set<string>;
   /** Used in the file name, e.g. "R1". */
   name: string;
+  /** The loop's own layout, exported instead of the diagram's. */
+  geometry: Record<string, Geometry>;
+}
+
+/** The snapshot to render: with the loop's own layout on its diagram when a loop is exported. */
+export function exportSnapshot(
+  snap: ProjectSnapshot,
+  diagramId: string,
+  o: Pick<ExportOptions, 'scope'>,
+  loop: LoopExport | undefined,
+): ProjectSnapshot {
+  const d = snap.diagrams[diagramId];
+  if (o.scope !== 'loop' || !loop || !d) return snap;
+  const elements = withGeometry(d.elements, loop.geometry);
+  return { ...snap, diagrams: { ...snap.diagrams, [diagramId]: { ...d, elements } } };
 }
 
 /** Which elements an export renders: everything, the selection (with links between), or a loop. */
@@ -85,6 +102,7 @@ export async function runExport(
   o: ExportOptions,
   loop?: LoopExport,
 ): Promise<void> {
+  snap = exportSnapshot(snap, diagramId, o, loop);
   const base = safeFilename(projectName);
   const diagrams = Object.values(snap.diagrams).sort(byKey((d) => d.order));
   const current = snap.diagrams[diagramId]!;

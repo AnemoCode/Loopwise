@@ -33,10 +33,10 @@ import {
 } from '@cld/model';
 import { FILL_PALETTE, PALETTE } from '@cld/render';
 import { cx, Input, Segmented, Select, Swatches, Textarea } from '../components/ui';
-import { applyStyle, editable, patchElements, reorder } from './actions';
+import { applyStyle, editable, patchElements, reorder, straighten } from './actions';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
-import { toggleIsolation } from './isolation';
+import { toggleIsolation, useLoopGeometry } from './isolation';
 import { LOCAL } from './session';
 import { useEditor } from './store';
 
@@ -524,6 +524,8 @@ function LinkSection({ links }: { links: Link[] }) {
   const ids = links.map((l) => l.id);
   const polarity = common(links.map((l) => l.polarity));
   const delay = links.every((l) => l.delay);
+  // While a loop is isolated, its links may be curved in its own layout.
+  const geometry = useLoopGeometry();
   return (
     <Section title="Polarity">
       <Segmented
@@ -580,10 +582,10 @@ function LinkSection({ links }: { links: Link[] }) {
           onCommit={(label) => patchElements(ctx, ids, { label: label.trim() || undefined })}
         />
       )}
-      {links.some((l) => l.control) && (
+      {links.some((l) => (geometry[l.id] ?? l).control) && (
         <button
           className="flex items-center gap-1.5 text-xs text-accent-600 hover:underline dark:text-accent-300"
-          onClick={() => patchElements(ctx, ids, { control: null })}
+          onClick={() => straighten(ctx, ids)}
         >
           <Spline className="size-3.5" /> Straighten
         </button>

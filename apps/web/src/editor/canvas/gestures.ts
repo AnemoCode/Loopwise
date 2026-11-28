@@ -1,6 +1,6 @@
 import { bendFor, controlFromBend, type DiagramElement, type Point } from '@cld/model';
 import type { Box } from '@cld/render';
-import type { Gesture } from '../store';
+import type { Geometry, Gesture } from '../store';
 
 /** Apply an in-progress gesture to the element map, returning new objects only for affected elements. */
 export function applyGesture(
@@ -49,6 +49,30 @@ export function applyGesture(
     return { ...elements, [g.id]: { ...el, control: g.control } };
   }
   return elements;
+}
+
+/** The part of an element a loop's own layout keeps (see `LoopLayout`). */
+export function geometryOf(el: DiagramElement): Geometry {
+  switch (el.type) {
+    case 'link':
+      return { control: el.control };
+    case 'loop':
+      return { x: el.x, y: el.y, r: el.r };
+    default:
+      return { x: el.x, y: el.y, w: el.w, h: el.h };
+  }
+}
+
+/** Elements with a loop layout's geometry applied (unchanged elements keep their identity). */
+export function withGeometry(
+  elements: Record<string, DiagramElement>,
+  geometry: Record<string, Geometry>,
+): Record<string, DiagramElement> {
+  const ids = Object.keys(geometry).filter((id) => elements[id]);
+  if (!ids.length) return elements;
+  const out = { ...elements };
+  for (const id of ids) out[id] = { ...elements[id]!, ...geometry[id] } as DiagramElement;
+  return out;
 }
 
 export type Handle = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';

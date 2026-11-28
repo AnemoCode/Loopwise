@@ -1,21 +1,33 @@
-import { Download, X } from 'lucide-react';
+import { Download, LogIn, RotateCcw, X } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   findLoops,
   loopElementIds,
+  loopInputIds,
   matchLoopMarkers,
   type Diagram,
   type FoundLoop,
   type LoopMarker,
 } from '@cld/model';
-import { Button, cx, Kbd } from '../components/ui';
+import { Button, cx, IconButton, Kbd } from '../components/ui';
+import { applyGesture, geometryOf, withGeometry } from './canvas/gestures';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
-import { editor, useEditor, type Tool } from './store';
+import {
+  editor,
+  useEditor,
+  type Geometry,
+  type Gesture,
+  type LoopLayout,
+  type Tool,
+} from './store';
 
 /**
- * Loop isolation: show one feedback loop on its own (its variables, links and marker) so it can be
- * studied, tidied and exported by itself. It is local view state — collaborators are not affected.
+ * Loop isolation: show one feedback loop on its own (its variables, links and marker, optionally
+ * with its external inputs) so it can be studied, tidied and exported by itself. It is local view
+ * state — collaborators are not affected. Moving, resizing and curving while isolated arranges the
+ * loop's own layout (see `LoopLayout`) and leaves the diagram as it is.
  */
 
 export interface LoopEntry {
@@ -24,9 +36,18 @@ export interface LoopEntry {
 }
 
 export interface IsolatedLoop extends LoopEntry {
-  /** The elements shown while isolated. */
+  /** The elements shown while isolated (including the external inputs when they are shown). */
   ids: Set<string>;
+  /** The loop's external inputs: links into it from outside and their source variables. */
+  inputIds: Set<string>;
+  /** The loop's own layout, applied over the diagram's. */
+  geometry: Record<string, Geometry>;
 }
+
+const NO_GEOMETRY: Record<string, Geometry> = {};
+const EMPTY_LAYOUT: LoopLayout = { geometry: NO_GEOMETRY, past: [], future: [] };
+
+export const loopLayoutKey = (diagramId: string, loopKey: string) => `${diagramId}/${loopKey}`;
 
 /** Detected loops of a diagram with the marker that labels each (memoised on the diagram). */
 export function useLoopEntries(diagram: Diagram | undefined) {
@@ -48,14 +69,115 @@ export function useIsolatedLoop(): IsolatedLoop | null {
   const view = useDocView(store);
   const isolated = useEditor((s) => s.isolated);
   const diagramId = useEditor((s) => s.diagramId);
+  const showInputs = useEditor((s) => s.showLoopInputs);
   const diagram =
     isolated && isolated.diagramId === diagramId ? view.snapshot.diagrams[diagramId] : undefined;
+  const geometry = useEditor((s) =>
+    isolated ? s.loopLayouts[loopLayoutKey(isolated.diagramId, isolated.loopKey)]?.geometry : null,
+  );
   const loops = useLoopEntries(diagram);
   return useMemo(() => {
     const entry = loops?.entries.find((e) => e.loop.key === isolated?.loopKey);
     if (!diagram || !entry) return null;
-    return { ...entry, ids: loopElementIds(diagram, entry.loop, entry.marker?.id) };
-  }, [diagram, loops, isolated?.loopKey]);
+    const loopIds = loopElementIds(diagram, entry.loop, entry.marker?.id);
+    const inputIds = loopInputIds(diagram, loopIds);
+    return {
+      ...entry,
+      ids: showInputs ? new Set([...loopIds, ...inputIds]) : loopIds,
+      inputIds,
+      geometry: geometry ?? NO_GEOMETRY,
+    };
+  }, [diagram, loops, isolated?.loopKey, showInputs, geometry]);
+}
+
+/** The loop layout being arranged: the isolated loop's, when it is on the current diagram. */
+function currentLayout(): { key: string; layout: LoopLayout } | null {
+  const { isolated, diagramId, loopLayouts } = editor();
+  if (!isolated || isolated.diagramId !== diagramId) return null;
+  const key = loopLayoutKey(isolated.diagramId, isolated.loopKey);
+  return { key, layout: loopLayouts[key] ?? EMPTY_LAYOUT };
+}
+
+function saveLayout(key: string, layout: LoopLayout) {
+  const { loopLayouts, set } = editor();
+  set({ loopLayouts: { ...loopLayouts, [key]: layout } });
+}
+
+/**
+ * While a loop is isolated, applies moves, resizes and curves to the loop's own layout instead of
+ * the diagram, as one undoable step. Returns false when no loop is isolated, so the caller edits the diagram as usual.
+ */
+export function arrangeIsolated(diagram: Diagram, ...gestures: Gesture[]): boolean {
+  const cur = currentLayout();
+  if (!cur) return false;
+  const { key, layout } = cur;
+  // Arrange against every element (hidden inputs too), so links that come into view later
+  // still follow the variables they connect.
+  const before = withGeometry(diagram.elements, layout.geometry);
+  const after = gestures.reduce(applyGesture, before);
+  const changed: Record<string, Geometry> = {};
+  for (const [id, el] of Object.entries(after)) if (el !== before[id]) changed[id] = geometryOf(el);
+  if (!Object.keys(changed).length) return true;
+  saveLayout(key, {
+    geometry: { ...layout.geometry, ...changed },
+    past: [...layout.past, layout.geometry].slice(-100),
+    future: [],
+  });
+  return true;
+}
+
+/** Undoes the last arranging step of the isolated loop; false when there is none. */
+export function undoLoopLayout(): boolean {
+  const cur = currentLayout();
+  const prev = cur?.layout.past.at(-1);
+  if (!cur || !prev) return false;
+  const { past, future, geometry } = cur.layout;
+  saveLayout(cur.key, { geometry: prev, past: past.slice(0, -1), future: [geometry, ...future] });
+  return true;
+}
+
+/** Redoes an arranging step of the isolated loop; false when there is none. */
+export function redoLoopLayout(): boolean {
+  const cur = currentLayout();
+  const next = cur?.layout.future[0];
+  if (!cur || !next) return false;
+  const { past, future, geometry } = cur.layout;
+  saveLayout(cur.key, { geometry: next, past: [...past, geometry], future: future.slice(1) });
+  return true;
+}
+
+/** The isolated loop's own layout on the current diagram (empty when none is isolated). */
+export function useLoopGeometry(): Record<string, Geometry> {
+  return useEditor((s) => {
+    const iso = s.isolated;
+    if (!iso || iso.diagramId !== s.diagramId) return NO_GEOMETRY;
+    return s.loopLayouts[loopLayoutKey(iso.diagramId, iso.loopKey)]?.geometry ?? NO_GEOMETRY;
+  });
+}
+
+/** Whether the isolated loop has arranging steps to undo / redo (reactive). */
+export function useLoopLayoutHistory() {
+  return useEditor(
+    useShallow((s) => {
+      const iso = s.isolated;
+      const l =
+        iso && iso.diagramId === s.diagramId
+          ? s.loopLayouts[loopLayoutKey(iso.diagramId, iso.loopKey)]
+          : undefined;
+      return { canUndo: !!l?.past.length, canRedo: !!l?.future.length };
+    }),
+  );
+}
+
+/** Puts the isolated loop back where it is in the diagram (undoable). */
+export function resetLoopLayout() {
+  const cur = currentLayout();
+  if (!cur || cur.layout.geometry === NO_GEOMETRY) return;
+  saveLayout(cur.key, {
+    geometry: NO_GEOMETRY,
+    past: [...cur.layout.past, cur.layout.geometry],
+    future: [],
+  });
 }
 
 /** Show only this loop: frames it on the canvas and keeps just its elements selected. */
@@ -151,11 +273,17 @@ export function IsolationBar() {
   const { store } = useEditorCtx();
   const view = useDocView(store);
   const current = useIsolatedLoop();
+  const showInputs = useEditor((s) => s.showLoopInputs);
+  const diagramId = useEditor((s) => s.diagramId);
   const set = useEditor((s) => s.set);
   if (!current) return null;
   const path = [...current.loop.variableIds, current.loop.variableIds[0]!]
     .map((id) => view.variables[id]?.name ?? '?')
     .join(' → ');
+  const elements = view.snapshot.diagrams[diagramId ?? '']?.elements ?? {};
+  // Counted by variable: several links may come from the same one.
+  const inputCount = [...current.inputIds].filter((id) => elements[id]?.type === 'variable').length;
+  const arranged = current.geometry !== NO_GEOMETRY;
   return (
     <div
       role="status"
@@ -170,6 +298,34 @@ export function IsolationBar() {
         </div>
       </div>
       <div className="ml-1 flex shrink-0 items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={showInputs}
+          disabled={!inputCount}
+          className={cx(
+            showInputs &&
+              'bg-accent-100 text-accent-700 hover:bg-accent-100 dark:bg-accent-500/20 dark:text-accent-300',
+          )}
+          title={
+            inputCount
+              ? `${showInputs ? 'Hide' : 'Show'} the variables that influence this loop from outside it`
+              : 'Nothing outside this loop influences it'
+          }
+          onClick={() => set({ showLoopInputs: !showInputs })}
+        >
+          <LogIn className="size-4" /> Inputs
+          {inputCount > 0 && <span className="text-xs opacity-70">{inputCount}</span>}
+        </Button>
+        {arranged && (
+          <IconButton
+            size="sm"
+            label="Reset layout to the diagram's"
+            onClick={() => resetLoopLayout()}
+          >
+            <RotateCcw className="size-4" />
+          </IconButton>
+        )}
         <Button size="sm" variant="ghost" onClick={() => set({ dialog: 'export' })}>
           <Download className="size-4" /> Export
         </Button>

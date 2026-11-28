@@ -16,6 +16,7 @@ import {
   matchLoopMarkers,
   initDoc,
   loopElementIds,
+  loopInputIds,
   moveElements,
   pasteElements,
   renameVariable,
@@ -281,6 +282,23 @@ describe('loop analysis', () => {
     expect([...loopElementIds(diagram, pair, 'missing-marker')].sort()).toEqual(
       [a, c, ca, ac].sort(),
     );
+  });
+
+  it('lists the external inputs of a loop', () => {
+    const { doc, diagramId, layerId } = setup();
+    const a = addVariableNode(doc, diagramId, { name: 'A', x: 0, y: 0, layerId });
+    const b = addVariableNode(doc, diagramId, { name: 'B', x: 100, y: 100, layerId });
+    const c = addVariableNode(doc, diagramId, { name: 'C', x: 300, y: 0, layerId });
+    const d = addVariableNode(doc, diagramId, { name: 'D', x: 300, y: 200, layerId });
+    link(doc, diagramId, layerId, a, b, '+');
+    link(doc, diagramId, layerId, b, a, '-');
+    const cb = link(doc, diagramId, layerId, c, b, '+'); // input
+    link(doc, diagramId, layerId, a, d, '+'); // output: not an input
+    link(doc, diagramId, layerId, d, c, '+'); // feeds the input, but not the loop itself
+    const diagram = toSnapshot(doc).diagrams[diagramId]!;
+    const loop = findLoops(diagram).loops[0]!;
+    const ids = loopElementIds(diagram, loop);
+    expect([...loopInputIds(diagram, ids)].sort()).toEqual([c, cb].sort());
   });
 });
 

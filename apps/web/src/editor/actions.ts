@@ -18,6 +18,7 @@ import {
 } from '@cld/model';
 import type { Box, DiagramLayout } from '@cld/render';
 import type { EditorCtx } from './context';
+import { arrangeIsolated, redoLoopLayout, undoLoopLayout } from './isolation';
 import { LOCAL } from './session';
 import { editor, useEditor, type Viewport } from './store';
 
@@ -60,13 +61,33 @@ export function deleteSelection(ctx: EditorCtx) {
 
 export function nudge(ctx: EditorCtx, dx: number, dy: number) {
   const ids = editable(ctx, editor().selection);
-  if (ids.length)
+  const { diagram } = current(ctx);
+  if (!ids.length || !diagram) return;
+  if (!arrangeIsolated(diagram, { kind: 'move', ids, dx, dy }))
     moveElements(
       ctx.session.doc,
       current(ctx).diagramId,
       ids.map((id) => ({ id, dx, dy })),
       LOCAL,
     );
+}
+
+/** Straightens links (in an isolated loop's own layout while one is isolated). */
+export function straighten(ctx: EditorCtx, ids: string[]) {
+  const { diagram } = current(ctx);
+  const links = editable(ctx, ids).filter((id) => diagram?.elements[id]?.type === 'link');
+  if (!diagram || !links.length) return;
+  const curves = links.map((id) => ({ kind: 'curve' as const, id, control: null }));
+  if (!arrangeIsolated(diagram, ...curves)) patchElements(ctx, links, { control: null });
+}
+
+/** Undo: while a loop is isolated, its own arranging steps come first, then the diagram's edits. */
+export function undo(ctx: EditorCtx) {
+  if (ctx.canEdit && !undoLoopLayout()) ctx.session.undo.undo();
+}
+
+export function redo(ctx: EditorCtx) {
+  if (ctx.canEdit && !redoLoopLayout()) ctx.session.undo.redo();
 }
 
 export function setPolarity(ctx: EditorCtx, polarity: Polarity | 'cycle') {

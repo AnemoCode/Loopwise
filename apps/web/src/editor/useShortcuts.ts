@@ -12,6 +12,8 @@ import {
   zoomTo,
   copyPayload,
   pastePayload,
+  redo,
+  undo,
 } from './actions';
 import type { EditorCtx } from './context';
 import { exitIsolation } from './isolation';
@@ -50,14 +52,13 @@ export function useShortcuts(
 
       if (mod && key === 'z') {
         e.preventDefault();
-        if (!ctx.canEdit) return;
-        if (e.shiftKey) ctx.session.undo.redo();
-        else ctx.session.undo.undo();
+        if (e.shiftKey) redo(ctx);
+        else undo(ctx);
         return;
       }
       if (mod && key === 'y') {
         e.preventDefault();
-        if (ctx.canEdit) ctx.session.undo.redo();
+        redo(ctx);
         return;
       }
       if (mod && key === 'a') {

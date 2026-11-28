@@ -90,6 +90,7 @@ test.describe('single-user editing', () => {
     await expect(loops(page)).toHaveCount(1);
 
     // Isolate it: only its two variables, two links and marker remain on the canvas.
+    const deathsBefore = await center(page, variable(page, 'Deaths'));
     await balancing.getByRole('button', { name: 'Isolate this loop' }).click();
     const bar = page.getByRole('status', { name: 'Isolated loop' });
     await expect(bar).toContainText('B1');
@@ -99,6 +100,35 @@ test.describe('single-user editing', () => {
     await expect(variable(page, 'Food')).toHaveCount(0);
     await expect(links(page)).toHaveCount(2);
     await expect(loops(page)).toHaveCount(1);
+
+    // External inputs (Food → Population, Births → Population) can be shown and hidden; the link
+    // back from the loop to Births is not an input.
+    const inputs = bar.getByRole('button', { name: /^Inputs/ });
+    await expect(inputs).toHaveText('Inputs2');
+    await expect(inputs).toHaveAttribute('aria-pressed', 'false');
+    await inputs.click();
+    await expect(inputs).toHaveAttribute('aria-pressed', 'true');
+    await expect(variable(page, 'Food')).toHaveCount(1);
+    await expect(variable(page, 'Births')).toHaveCount(1);
+    await expect(links(page)).toHaveCount(4);
+    await inputs.click();
+    await expect(variable(page, 'Food')).toHaveCount(0);
+    await expect(links(page)).toHaveCount(2);
+
+    // Arranging the isolated loop is undoable and only changes its own layout.
+    const deaths = variable(page, 'Deaths');
+    const isolatedAt = await center(page, deaths);
+    await dragBy(page, isolatedAt, 0, 120);
+    await expect
+      .poll(async () => (await center(page, deaths)).y)
+      .toBeGreaterThan(isolatedAt.y + 60);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await center(page, deaths)).y).toBeCloseTo(isolatedAt.y, 0);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect
+      .poll(async () => (await center(page, deaths)).y)
+      .toBeGreaterThan(isolatedAt.y + 60);
+    await expect(bar.getByRole('button', { name: "Reset layout to the diagram's" })).toBeVisible();
 
     // The export defaults to just the loop.
     await bar.getByRole('button', { name: 'Export' }).click();
@@ -116,6 +146,10 @@ test.describe('single-user editing', () => {
     await expect(bar).toHaveCount(0);
     await expect(variable(page, 'Food')).toHaveCount(1);
     await expect(links(page)).toHaveCount(5);
+    // The diagram itself was not moved.
+    const deathsAfter = await center(page, variable(page, 'Deaths'));
+    expect(deathsAfter.x).toBeCloseTo(deathsBefore.x, 0);
+    expect(deathsAfter.y).toBeCloseTo(deathsBefore.y, 0);
 
     // Isolation ends by itself when the loop is broken.
     await balancing.getByRole('button', { name: 'Isolate this loop' }).click();
