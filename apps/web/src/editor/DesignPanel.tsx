@@ -31,9 +31,17 @@ import {
   type Style,
   type VariableNode,
 } from '@cld/model';
-import { FILL_PALETTE, PALETTE } from '@cld/render';
+import { FILL_PALETTE, loopMarkerSize, PALETTE } from '@cld/render';
 import { cx, Input, Segmented, Select, Swatches, Textarea } from '../components/ui';
-import { applyStyle, editable, patchElements, reorder, straighten } from './actions';
+import {
+  applyStyle,
+  editable,
+  LOOP_SIZE,
+  patchElements,
+  reorder,
+  setLoopSize,
+  straighten,
+} from './actions';
 import { useEditorCtx } from './context';
 import { useDocView } from './docView';
 import { toggleIsolation, useLoopGeometry } from './isolation';
@@ -98,6 +106,67 @@ function CommitInput({
     },
   };
   return multiline ? <Textarea rows={3} {...common} /> : <Input className="h-8" {...common} />;
+}
+
+/** Whole-pixel number input with a "px" suffix; commits on Enter or blur, empty when mixed. */
+function PixelInput({
+  value,
+  onCommit,
+  min,
+  max,
+  disabled,
+  ariaLabel,
+}: {
+  value: number | undefined;
+  onCommit: (v: number) => void;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  ariaLabel: string;
+}) {
+  const shown = value === undefined ? '' : String(Math.round(value));
+  const [v, setV] = useState(shown);
+  useEffect(() => setV(shown), [shown]);
+  const commit = () => {
+    const n = Number(v);
+    if (v.trim() === '' || !Number.isFinite(n)) return setV(shown);
+    const clamped = Math.min(max, Math.max(min, Math.round(n)));
+    setV(String(clamped));
+    if (String(clamped) !== shown) onCommit(clamped);
+  };
+  return (
+    <div className="relative">
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        className="h-8 pr-8 tabular-nums"
+        aria-label={ariaLabel}
+        placeholder={value === undefined ? 'Mixed' : undefined}
+        disabled={disabled}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          // Keep arrow keys and Delete in the field instead of nudging or deleting elements.
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            commit();
+            e.currentTarget.blur();
+          }
+          if (e.key === 'Escape') {
+            setV(shown);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted">
+        px
+      </span>
+    </div>
+  );
 }
 
 const common = <T,>(values: T[]): T | undefined =>
@@ -171,6 +240,7 @@ export function DesignPanel() {
       )}
       {only === 'link' && <LinkSection links={selected as Link[]} />}
       {only === 'loop' && selected.length === 1 && <LoopSection loop={selected[0] as LoopMarker} />}
+      {only === 'loop' && <LoopSizeSection loops={selected as LoopMarker[]} />}
 
       {(only === 'variable' || only === 'shape') && (
         <Section title="Shape">
@@ -337,7 +407,7 @@ export function DesignPanel() {
               onChange={(c) => setStyle({ stroke: c })}
             />
           </Row>
-          <Row label="Width">
+          <Row label="Diameter">
             <div className="flex gap-2">
               <Select
                 ariaLabel="Border width"
@@ -701,6 +771,53 @@ function LoopSection({ loop }: { loop: LoopMarker }) {
           onCommit={(name) => patchElements(ctx, [loop.id], { name: name.trim() || undefined })}
         />
       </Row>
+    </Section>
+  );
+}
+
+/** Size of loop markers in pixels, for one or several (select them all to make them alike). */
+function LoopSizeSection({ loops }: { loops: LoopMarker[] }) {
+  const ctx = useEditorCtx();
+  const view = useDocView(ctx.store);
+  const diagramId = useEditor((s) => s.diagramId);
+  const isolated = useEditor((s) => !!s.isolated);
+  // While a loop is isolated, its marker may have its own size there.
+  const geometry = useLoopGeometry();
+  const size = (l: LoopMarker) => Math.round(loopMarkerSize(geometry[l.id]?.r ?? l.r));
+  const value = common(loops.map(size));
+  const ids = loops.map((l) => l.id);
+  const all = Object.values(view.snapshot.diagrams[diagramId ?? '']?.elements ?? {}).filter(
+    (e): e is LoopMarker => e.type === 'loop',
+  );
+  const others = all.filter((l) => !ids.includes(l.id));
+  const offer =
+    !isolated && value !== undefined && ctx.canEdit && others.some((l) => size(l) !== value);
+  return (
+    <Section title="Size">
+      <Row label="Diameter">
+        <PixelInput
+          ariaLabel="Loop marker size"
+          value={value}
+          min={LOOP_SIZE.min}
+          max={LOOP_SIZE.max}
+          disabled={!ctx.canEdit}
+          onCommit={(px) => setLoopSize(ctx, ids, px)}
+        />
+      </Row>
+      {offer && (
+        <button
+          className="text-xs font-medium text-accent-600 hover:underline dark:text-accent-300"
+          onClick={() =>
+            setLoopSize(
+              ctx,
+              all.map((l) => l.id),
+              value,
+            )
+          }
+        >
+          Use {value} px for all {all.length} loop markers
+        </button>
+      )}
     </Section>
   );
 }

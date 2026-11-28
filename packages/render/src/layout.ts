@@ -356,8 +356,17 @@ function arrowHead(
     : { t: 'path', d, stroke: color, width: 1.5, cap: 'round' };
 }
 
+/** Radius of the circular arrow drawn for a loop marker with box half-size `r`. */
+const loopArcRadius = (r: number) => Math.max(9, r * 0.55);
+
+/** Diameter in pixels of the circle drawn for a loop marker, the size people see and compare. */
+export const loopMarkerSize = (r: number) => 2 * loopArcRadius(r);
+
+/** Box half-size `r` that draws a loop marker `size` pixels wide (from 18px). */
+export const loopMarkerRadius = (size: number) => Math.max(size, 18) / 2 / 0.55;
+
 function layoutLoop(el: LoopMarker, theme: Theme): ElementLayout {
-  const rr = Math.max(9, el.r * 0.55);
+  const rr = loopArcRadius(el.r);
   const color = el.style?.color ?? theme.loop;
   const width = el.style?.width ?? 1.75;
   const cw = el.direction === 'cw';

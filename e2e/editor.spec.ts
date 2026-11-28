@@ -66,6 +66,27 @@ test.describe('single-user editing', () => {
     await expect(loops(page)).toHaveCount(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect(loops(page)).toHaveCount(2);
+
+    // Size a marker in pixels, then give every marker that size.
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await loops(page).first().click();
+    const size = page.getByLabel('Loop marker size');
+    await expect(size).toHaveValue('29');
+    await size.fill('80');
+    await size.press('Enter');
+    await expect
+      .poll(async () => (await loops(page).first().boundingBox())!.width)
+      .toBeGreaterThan(80);
+    await page.getByRole('button', { name: 'Use 80 px for all 2 loop markers' }).click();
+    await loops(page).last().click();
+    await expect(size).toHaveValue('80');
+    // Several selected markers are sized together.
+    await loops(page)
+      .first()
+      .click({ modifiers: ['Shift'] });
+    await size.fill('40');
+    await size.press('Enter');
+    await expect.poll(async () => (await loops(page).last().boundingBox())!.width).toBeLessThan(60);
   });
 
   test('isolates a single loop, exports it and shows the whole diagram again', async ({ page }) => {

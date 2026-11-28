@@ -579,7 +579,7 @@ export function Canvas({ peers }: { peers: Peer[] }) {
     }
     if (!arranged && p?.kind === 'resize' && g?.kind === 'resize') {
       const el = diagram?.elements[g.id];
-      if (el?.type === 'loop') updateElement(doc, dId, g.id, { r: Math.round(g.w / 2) }, LOCAL);
+      if (el?.type === 'loop') updateElement(doc, dId, g.id, { r: g.w / 2 }, LOCAL);
       else updateElement(doc, dId, g.id, { x: g.x, y: g.y, w: g.w, h: g.h }, LOCAL);
     }
     if (!arranged && p?.kind === 'curve' && g?.kind === 'curve')

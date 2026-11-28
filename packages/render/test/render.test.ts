@@ -12,6 +12,8 @@ import {
   darkTheme,
   insideBoundary,
   layoutDiagram,
+  loopMarkerRadius,
+  loopMarkerSize,
   measureText,
   renderDiagramSvg,
   wrapText,
@@ -215,4 +217,13 @@ describe('polarity signs', () => {
       expect(closest(signsOf(load(name)))).toBeGreaterThanOrEqual(18);
     },
   );
+});
+
+describe('loop marker size', () => {
+  it('converts between pixel size and marker radius', () => {
+    for (const px of [18, 29, 45, 80, 300])
+      expect(loopMarkerSize(loopMarkerRadius(px))).toBeCloseTo(px);
+    expect(Math.round(loopMarkerSize(26))).toBe(29); // the default marker
+    expect(loopMarkerSize(5)).toBe(18); // never drawn smaller than 18px
+  });
 });

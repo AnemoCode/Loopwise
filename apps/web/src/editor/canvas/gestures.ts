@@ -39,8 +39,7 @@ export function applyGesture(
   if (g.kind === 'resize') {
     const el = elements[g.id];
     if (!el || el.type === 'link') return elements;
-    if (el.type === 'loop')
-      return { ...elements, [g.id]: { ...el, r: Math.max(10, Math.round(g.w / 2)) } };
+    if (el.type === 'loop') return { ...elements, [g.id]: { ...el, r: Math.max(10, g.w / 2) } };
     return { ...elements, [g.id]: { ...el, x: g.x, y: g.y, w: g.w, h: g.h } };
   }
   if (g.kind === 'curve') {
@@ -121,7 +120,7 @@ export function resizeTo(
 ): { x: number; y: number; w: number; h: number } {
   const MIN = 24;
   if (el.type === 'loop') {
-    const r = Math.max(10, Math.max(Math.abs(p.x - el.x), Math.abs(p.y - el.y)));
+    const r = Math.max(10, Math.round(Math.max(Math.abs(p.x - el.x), Math.abs(p.y - el.y))));
     return { x: el.x, y: el.y, w: r * 2, h: r * 2 };
   }
   if (el.type === 'variable') {

@@ -16,7 +16,7 @@ import {
   type Style,
   type ZOrderOp,
 } from '@cld/model';
-import type { Box, DiagramLayout } from '@cld/render';
+import { loopMarkerRadius, type Box, type DiagramLayout } from '@cld/render';
 import type { EditorCtx } from './context';
 import { arrangeIsolated, redoLoopLayout, undoLoopLayout } from './isolation';
 import { LOCAL } from './session';
@@ -79,6 +79,33 @@ export function straighten(ctx: EditorCtx, ids: string[]) {
   if (!diagram || !links.length) return;
   const curves = links.map((id) => ({ kind: 'curve' as const, id, control: null }));
   if (!arrangeIsolated(diagram, ...curves)) patchElements(ctx, links, { control: null });
+}
+
+/** Sizes a loop marker can be given in pixels. */
+export const LOOP_SIZE = { min: 18, max: 300 };
+
+/**
+ * Sets loop markers to a size in pixels (the diameter of the drawn circle), e.g. to make them all
+ * alike. While a loop is isolated, it only changes that loop's own layout, like resizing by hand.
+ */
+export function setLoopSize(ctx: EditorCtx, ids: string[], size: number) {
+  const { diagram } = current(ctx);
+  const markers = editable(ctx, ids).filter((id) => diagram?.elements[id]?.type === 'loop');
+  if (!diagram || !markers.length || !Number.isFinite(size)) return;
+  const px = Math.min(LOOP_SIZE.max, Math.max(LOOP_SIZE.min, Math.round(size)));
+  const r = Math.round(loopMarkerRadius(px) * 100) / 100;
+  const resizes = markers.map((id) => ({
+    kind: 'resize' as const,
+    id,
+    x: 0,
+    y: 0,
+    w: 2 * r,
+    h: 0,
+  }));
+  if (arrangeIsolated(diagram, ...resizes)) return;
+  ctx.session.doc.transact(() => {
+    for (const id of markers) updateElement(ctx.session.doc, diagram.id, id, { r });
+  }, LOCAL);
 }
 
 /** Undo: while a loop is isolated, its own arranging steps come first, then the diagram's edits. */
